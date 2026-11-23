@@ -1,0 +1,849 @@
+﻿diff --git a/AGENTS.md b/AGENTS.md
+index 9dfd133..6bee0d6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,58 +1,95 @@
+-# Smart Campus Room Checker - Agent Notes
++# Smart Campus Room Checker - Agent Instructions
+ 
+-## Scope
++## Purpose and Scope
+ 
+-A single prototype page for one fictional room: "Library Study Room B-12".
+-Visitors pick a start and end time and see whether the room is free.
+-The optional Edge Function provides display-only mock explanations. Login, database, saving bookings, and real personal data are outside scope. The page does not save or modify data.
++A single-page React + TypeScript prototype for one fictional room: **"Library Study Room B-12"** (fixed demo clock `09:00`, existing booking `10:00–11:00`).
++Visitors pick a start and end time and check whether the room is free.
++An optional Supabase Edge Function (`explain-availability`) returns display-only mock explanations derived strictly from confirmed booking facts. Login, databases, persistent bookings, live clocks, and real personal data are strictly out of scope.
+ 
+-## Structure
++## Architecture and Repository Map
+ 
+-- `src/lib/booking.ts` - pure booking rule (`checkAvailability`) and time helpers. Owns `MAX_BOOKING_MINUTES` (120).
+-- `src/App.tsx` - the page. Calls the rule, shows warnings and results. Holds no booking logic beyond display.
+-- `src/lib/booking.test.ts` - unit tests for the rule. Keep booking cases T01-T30.
+-- `src/lib/mockExplain.ts` - mock explanation generator. Worded from the checker's known reasons only.
+-- `src/lib/mockExplanation.ts` - browser client for the optional Edge Function.
+-- `src/lib/explanationService.ts` - structured facts, validation, deterministic fallback, and mock adapter simulation.
+-- `src/lib/explanation.test.ts` and `src/lib/mockExplanationClient.test.ts` - explanation service and browser client regression tests.
+-- `src/lib/mockExplain.test.ts` - unit tests for the mock explanation (E01-E09).
+-- `supabase/functions/explain-availability/` - server-side adapter. Validates request shape, returns `{ explanation, source: "mock-ai" }`. No external API is called; no secrets are used.
+-- `supabase/functions/_shared/explainMock.ts` - the same generator as `src/lib/mockExplain.ts`, kept in sync manually (Deno functions cannot import from `src/`).
++- `src/main.tsx` — React entry point mounting `<App />`.
++- `src/App.tsx` — Presentation page. Calls `checkAvailability` and `fetchMockExplanation`, manages UI state, and invalidates stale async requests via `activeRequestIdRef`. Holds no authoritative booking rules.
++- `src/lib/booking.ts` — Pure authoritative booking rule (`checkAvailability`) and time helpers (`minutesToLabel`, `labelToMinutes`). Owns `MAX_BOOKING_MINUTES` (120).
++- `src/lib/explanationService.ts` — Structured input/output contracts, input validation and sanitization, output contradiction checks, deterministic fallback builder, and simulated adapter test harness.
++- `src/lib/explanationAdapter.ts` — Focused Adapter boundary (`ExplanationAdapter`, `resolveEdgeEndpoint`, `createSupabaseEdgeAdapter`) isolating HTTP/env transport and timeout handling from orchestration logic.
++- `src/lib/mockExplanation.ts` — Browser client orchestrating input validation, adapter invocation, output verification, and deterministic fallback.
++- `src/lib/mockExplain.ts` — Pure deterministic mock explanation template generator.
++- `supabase/functions/explain-availability/index.ts` — Deno Edge Function adapter validating request size, shape, and semantic consistency, returning `{ explanation, source: "mock-ai" }`. Calls no external LLM API and uses no secrets.
++- `supabase/functions/_shared/explainMock.ts` — Deno mirror of `src/lib/mockExplain.ts` (kept in sync manually because Deno edge functions cannot import from `src/`).
++- Tests:
++  - `src/lib/booking.test.ts` — Booking rule unit tests (T01–T30; keep intact).
++  - `src/lib/mockExplain.test.ts` — Mock explanation template tests (E01–E09).
++  - `src/lib/explanation.test.ts` — Explanation contract, validation, fallback, and security tests (T01–T23).
++  - `src/lib/mockExplanationClient.test.ts` — Browser explanation client and adapter tests.
++  - `practice-11/evidence/edge.test.mjs` — Edge Function handler tests via local `Deno.serve` shim on Node 24.
+ 
+-## Acceptance criteria
++## Setup and Reproducibility
+ 
+-- AC1: Start must be later than the current time (09:00) and must be before end on the same day. Times stay within 0-1440 minutes.
+-- AC2: Duration cap is 120 minutes, inclusive (120 is allowed, 121 is not).
++- Install pinned dependencies with `npm ci` (uses `package-lock.json`).
++- Verified environment: Node.js `v24.13.1`, npm `11.8.0` on Windows (previously verified on Node `v22.23.1` Linux).
++- Optional browser environment variables (never required for local demo or tests):
++  - `VITE_SUPABASE_URL` — valid `http://` or `https://` Supabase project URL.
++  - `VITE_SUPABASE_ANON_KEY` — public Supabase anon key only (never a service-role or LLM provider key).
++- When either variable is unset, blank, or invalid, the client fails closed to deterministic fallback without sending network requests.
++
++## Safe Commands
++
++Run checks in this order before accepting any change:
++
++1. `npm run typecheck` — TypeScript check (`tsc --noEmit -p tsconfig.app.json`).
++2. `npm test` — Vitest unit and client tests (`vitest run`).
++3. `npm run lint` — ESLint across `**/*.{ts,tsx}`.
++4. `node --test practice-11/evidence/edge.test.mjs` — Edge Function contract and security tests on Node 24.
++5. `npm run build` — Production Vite bundle check.
++6. `npm audit --omit=dev` — Read-only production dependency vulnerability check (do not auto-fix without human review).
++
++## Acceptance Criteria
++
++### Core Booking Rules (AC1–AC6)
++- AC1: Start must be strictly later than current time (`09:00`) and strictly before end on the same day (`0–1440` minutes). Non-finite inputs are rejected.
++- AC2: Duration cap is `120` minutes inclusive (`120` allowed, `121` rejected).
+ - AC3: A blocked room is never available.
+-- AC4: Overlapping an existing booking is rejected. Touching endpoints is allowed.
+-- AC5: Fixtures and inputs are never mutated by the rule.
++- AC4: Overlapping an existing booking is rejected; touching endpoints are allowed.
++- AC5: Fixtures and input objects are never mutated by `checkAvailability`.
+ - AC6: The page gives clear, responsive feedback for available, unavailable, and invalid input states.
+ 
+-## Rules for changes
++### Explanation Contract (Practice 11 AC1–AC5)
++- AC1: Keep existing booking rules and fixtures authoritative.
++- AC2: Display only explanations consistent with the checked facts; accept only approved wording matching the submitted facts.
++- AC3: Validate request shape, required fields, time labels (`HH:MM` / `24:00`), length bounds, semantic consistency (`isAvailable` vs reason/duration), and control-character sanitization. Validate response shape, source, and text.
++- AC4: Use deterministic fallback for unconfigured/blank env vars, invalid URLs, timeouts, network/HTTP errors, or invalid output.
++- AC5: Render the confirmed verdict separately, keep the "Mock AI" label visible, and invalidate pending explanation results when inputs change.
++
++## Coding Conventions and Test Expectations
++
++- Keep `checkAvailability` as a pure function. Do not introduce design patterns unless a concrete maintainability problem justifies them (at most two patterns total, each justified in writing).
++- Share limits through exported constants (`MAX_BOOKING_MINUTES`) rather than duplicating magic numbers.
++- Preserve existing UI text and behavior unless a change is explicitly requested.
++- Never weaken, skip, or delete existing tests (`booking.test.ts` T01–T30, `mockExplain.test.ts` E01–E09, `explanation.test.ts`, `mockExplanationClient.test.ts`, `edge.test.mjs`) to make checks pass.
++- Any change to `src/lib/mockExplain.ts` must be mirrored identically to `supabase/functions/_shared/explainMock.ts`.
++- Keep provider secrets server-side; never call a real LLM API directly from browser code.
++
++## Forbidden Actions (Operating Boundaries)
++
++Agents operating in this repository MUST NOT:
+ 
+-- Keep the rule as a pure function. Do not add adapters, strategies, or other patterns unless a concrete need appears. At most two patterns, each justified in writing.
+-- Share limits through exported constants (`MAX_BOOKING_MINUTES`) rather than repeating numbers in the UI.
+-- Preserve existing UI text and behavior unless a change is requested.
+-- Do not weaken or delete tests to make them pass.
+-- The deterministic checker (`checkAvailability`) is authoritative. The mock explanation is display-only and must never change the confirmed result.
+-- Never call a real LLM API from the browser. All model/secret traffic goes through a server-side adapter (edge function).
+-- Do not add login, a database, or real personal data to this prototype.
+-- Keep the explanation labeled as "Mock AI" in the UI.
++- **Secrets and sensitive data:** Read, log, hardcode, or commit API keys, service-role keys, tokens, `.env` files, credentials, or real personal data.
++- **Production deployments:** Run `supabase functions deploy`, push directly to production hosting, or modify live cloud resources without explicit human approval.
++- **Destructive commands:** Execute `git reset --hard`, `git push --force`, `git clean -fdx`, `rm -rf` outside temporary scratch outputs, or delete existing tests/baseline evidence.
++- **Unreviewed dependency changes:** Run `npm install`, `npm update`, `npm audit fix --force`, or edit `package.json` / `package-lock.json` without explicit human review and regression verification.
++- **Fabricated verification:** Claim a test, lint, build, or security check passed without running the command and preserving actual output.
+ 
+-## Explanation acceptance criteria (Practice 11)
++## Human Review Gates
+ 
+-- AC1. Keep the existing booking rules and fixtures authoritative.
+-- AC2. Display only explanations consistent with the checked facts. The browser accepts the approved mock wording for the submitted facts.
+-- AC3. Validate request shape, required fields, time labels, and length bounds. Validate response shape, source, and text.
+-- AC4. Use deterministic fallback for unavailable configuration, timeouts, network/HTTP errors, or invalid output.
+-- AC5. Render the confirmed verdict separately. Identify mock and fallback output and invalidate pending results when inputs change.
++Before merging or releasing any agent-proposed change, a human reviewer must:
+ 
+-Keep provider secrets server-side. Use only the public Supabase anon key in the browser when configured. Review the diff and rerun the checks before accepting changes.
++1. Inspect the full `git diff` to verify scope boundaries, no leaked secrets, and no unintended UI or booking-rule changes.
++2. Confirm all five automated checks (`typecheck`, `test`, `lint`, `edge.test.mjs`, `build`) ran after the final edit with zero failures.
++3. Verify any new or changed risk mitigations have targeted automated tests and updated residual risk notes.
++4. Approve any dependency modification or live deployment separately before execution.
+ 
+-## Commands
++## Agent Tool Loading Note
+ 
+-- `npm run typecheck` - TypeScript check (run first).
+-- `npm test` - Vitest unit tests.
+-- `npm run lint` - ESLint.
+-- `node --test practice-11/evidence/edge.test.mjs` - test the Edge handler with a local Deno.serve shim on Node 24.
+-- `npm run build` - production build.
++- Antigravity automatically loads root `AGENTS.md` into workspace instructions.
++- If using an AI assistant that does **not** automatically load `AGENTS.md`, paste the **Purpose and Scope**, **Safe Commands**, **Forbidden Actions**, and **Human Review Gates** sections directly into the prompt and record that disclosure in the AI-use log.
+diff --git a/README.md b/README.md
+index f6ab25d..a787625 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,11 @@
+ # Smart Campus Room Checker
+ 
+-A single-page prototype for checking whether one fictional study room ("Library Study Room B-12") is available for a requested time interval. No backend, login, or data persistence.
++A single-page React + TypeScript prototype for checking whether one fictional study room (**"Library Study Room B-12"**) is available for a requested time interval, paired with an optional display-only Mock AI explanation feature (browser client + Supabase Edge Function adapter) with deterministic fallback. No login, database, or booking persistence.
++
++## Repository Links
++
++- GitHub: `https://github.com/ibrashov/software_engineering`
++- Bolt workspace: `https://bolt.new/~/sb1-mh6keblv`
+ 
+ ## Setup
+ 
+@@ -8,21 +13,28 @@ A single-page prototype for checking whether one fictional study room ("Library
+ npm ci
+ ```
+ 
+-Requires Node.js. Verified with Node v22.23.1 on Linux. Clean-install reproducibility was not separately tested.
++- Requires Node.js (verified on **Node v24.13.1** / **npm 11.8.0** on Windows; previously verified on Node v22.23.1 on Linux).
++- Dependencies are locked via `package-lock.json`.
++- Optional environment variables for the Edge Function adapter (omit to run cleanly in local deterministic fallback mode):
++  - `VITE_SUPABASE_URL` — valid `http://` or `https://` Supabase URL.
++  - `VITE_SUPABASE_ANON_KEY` — public Supabase anon key only (never commit `.env` or secret keys).
+ 
+-## Commands
++## Verification Commands
+ 
+ | Command | Purpose |
+ |---------|---------|
+-| `npm run typecheck` | TypeScript check (run first) |
+-| `npm test` | Unit tests (Vitest) |
+-| `npm run lint` | ESLint |
+-| `npm run build` | Production build |
+-| `npm run dev` | Dev server |
+-
+-## Scope
+-
+-- One fictional room, no database, no login, no saving of bookings.
+-- The current time is a fixed demo value (09:00) — not a live clock.
+-- The booking rule (`src/lib/booking.ts`) is a pure function; the page (`src/App.tsx`) only calls it and displays the result.
+-- Acceptance criteria AC1-AC6 and change rules are documented in `AGENTS.md`.
++| `npm run typecheck` | TypeScript check (`tsc --noEmit -p tsconfig.app.json`) — run first |
++| `npm test` | Vitest unit and client tests (`vitest run`) |
++| `npm run lint` | ESLint across `**/*.{ts,tsx}` |
++| `node --test practice-11/evidence/edge.test.mjs` | Supabase Edge Function handler tests via local `Deno.serve` shim (Node 24) |
++| `npm run build` | Production Vite build |
++| `npm run dev` | Local Vite development server |
++| `npm run preview` | Preview built production bundle locally |
++| `npm audit --omit=dev` | Read-only check for production dependency advisories |
++
++## Scope and Architecture
++
++- **Authoritative rule (`src/lib/booking.ts`):** Pure function `checkAvailability` enforcing same-day bounds (`0–1440`), future start (`> 09:00` fixed demo clock), `start < end`, `MAX_BOOKING_MINUTES` (`120` inclusive), blocked-room rejection, and overlap rejection with touching endpoints allowed.
++- **UI (`src/App.tsx`):** Displays room status, existing booking (`10:00–11:00`), time selectors, availability verdict, and separate Mock AI explanation panel with stale-request cancellation (`activeRequestIdRef`).
++- **Explanation pipeline:** `src/lib/explanationService.ts` (validation, sanitization, contradiction guard, deterministic fallback), `src/lib/explanationAdapter.ts` (HTTP/env Edge Function adapter boundary), `src/lib/mockExplanation.ts` (browser client orchestration), `src/lib/mockExplain.ts` (pure wording generator), and `supabase/functions/explain-availability/index.ts` (server-side Edge handler + `_shared/explainMock.ts`).
++- Full acceptance criteria, operating boundaries, forbidden actions, and human review gates are documented in [AGENTS.md](./AGENTS.md).
+diff --git a/practice-11/evidence/edge.test.mjs b/practice-11/evidence/edge.test.mjs
+index 3c24077..975ef44 100644
+--- a/practice-11/evidence/edge.test.mjs
++++ b/practice-11/evidence/edge.test.mjs
+@@ -48,3 +48,27 @@ test("edge accepts structured facts for an unavailable reversed interval", async
+   assert.equal(response.status, 200);
+   assert.match((await response.json()).explanation, /earlier than the end time/);
+ });
++
++test("edge rejects oversized request payload (> 4096 bytes) with 413", async () => {
++  const oversizedBody = JSON.stringify({ ...facts, padding: "A".repeat(5000) });
++  const response = await handle(new Request("http://localhost", {
++    method: "POST",
++    body: oversizedBody,
++  }));
++  assert.equal(response.status, 413);
++});
++
++test("edge sanitizes newlines and ASCII control characters in reason text", async () => {
++  const response = await request({
++    available: false,
++    reason: "Custom notice\r\n\tline2\x00\x1b[31m",
++    roomName: facts.roomName,
++    startLabel: "11:00",
++    endLabel: "12:00",
++    durationMinutes: 60,
++  });
++  assert.equal(response.status, 200);
++  const body = await response.json();
++  assert.doesNotMatch(body.explanation, /[\r\n\t\x00-\x1f\x7f]/);
++  assert.match(body.explanation, /Custom notice line2\[31m/);
++});
+diff --git a/src/lib/explanation.test.ts b/src/lib/explanation.test.ts
+index abd7831..b7508fe 100644
+--- a/src/lib/explanation.test.ts
++++ b/src/lib/explanation.test.ts
+@@ -273,4 +273,66 @@ describe("Practice #11 Explanation Feature Tests (T01 - T16)", () => {
+     expect(outcome.explanation).toContain("does not overlap");
+     expect(outcome.source).toBe("mock-ai");
+   });
++
++  it("T20: Rejects contradictory available status paired with unavailability reason (Mitigation M2 / R-02)", () => {
++    const check = validateExplanationInput({
++      roomLabel: "Library Study Room B-12",
++      startTime: "11:00",
++      endTime: "12:00",
++      isAvailable: true,
++      reasonCode: "ROOM_BLOCKED",
++      reasonMessage: "Room is blocked.",
++    });
++
++    expect(check.valid).toBe(false);
++    expect(check.error).toContain("available status cannot include");
++  });
++
++  it("T21: Rejects contradictory available status with reversed or >120-minute interval (Mitigation M2 / R-02)", () => {
++    const overCap = validateExplanationInput({
++      roomLabel: "Library Study Room B-12",
++      startTime: "10:00",
++      endTime: "15:00",
++      isAvailable: true,
++      reasonCode: "AVAILABLE",
++    });
++    const reversed = validateExplanationInput({
++      roomLabel: "Library Study Room B-12",
++      startTime: "12:00",
++      endTime: "11:00",
++      isAvailable: true,
++      reasonCode: "AVAILABLE",
++    });
++
++    expect(overCap.valid).toBe(false);
++    expect(reversed.valid).toBe(false);
++  });
++
++  it("T22: Rejects contradictory unavailable status with reasonCode AVAILABLE (Mitigation M2 / R-02)", () => {
++    const check = validateExplanationInput({
++      roomLabel: "Library Study Room B-12",
++      startTime: "11:00",
++      endTime: "12:00",
++      isAvailable: false,
++      reasonCode: "AVAILABLE",
++    });
++
++    expect(check.valid).toBe(false);
++    expect(check.error).toContain("unavailable status cannot use reasonCode AVAILABLE");
++  });
++
++  it("T23: Sanitizes newlines and non-printable ASCII control characters in reasonMessage (Mitigation M2 / R-02)", () => {
++    const check = validateExplanationInput({
++      roomLabel: "Library\x00Study\x1f Room B-12",
++      startTime: "11:00",
++      endTime: "12:00",
++      isAvailable: false,
++      reasonCode: "UNKNOWN",
++      reasonMessage: "Custom reason\r\n\twith\x00control\x1bchars",
++    });
++
++    expect(check.valid).toBe(true);
++    expect(check.sanitized?.roomLabel).toBe("LibraryStudy Room B-12");
++    expect(check.sanitized?.reasonMessage).toBe("Custom reason withcontrolchars");
++  });
+ });
+diff --git a/src/lib/explanationService.ts b/src/lib/explanationService.ts
+index c756e1c..cf22507 100644
+--- a/src/lib/explanationService.ts
++++ b/src/lib/explanationService.ts
+@@ -1,6 +1,7 @@
+ import {
+   type RoomState,
+   type AvailabilityResult,
++  MAX_BOOKING_MINUTES,
+   checkAvailability,
+   labelToMinutes,
+   minutesToLabel,
+@@ -63,9 +64,34 @@ export function deriveReasonCode(
+   return "UNKNOWN";
+ }
+ 
++/**
++ * Strips newlines, tabs, and ASCII control characters for defense-in-depth (R-02).
++ */
++function sanitizeControlChars(value: string): string {
++  let out = "";
++  let prevWhitespace = false;
++
++  for (let i = 0; i < value.length; i += 1) {
++    const code = value.charCodeAt(i);
++    if (code === 0x09 || code === 0x0a || code === 0x0d) {
++      if (!prevWhitespace) {
++        out += " ";
++        prevWhitespace = true;
++      }
++    } else if (code < 0x20 || code === 0x7f) {
++      // Drop non-printable ASCII control characters
++    } else {
++      out += value[i];
++      prevWhitespace = false;
++    }
++  }
++
++  return out.trim();
++}
++
+ /**
+  * Validates the raw input contract.
+- * Rejects empty, overly long, or malformed inputs (AC3).
++ * Rejects empty, overly long, malformed, or semantically inconsistent inputs (AC3 / R-02).
+  */
+ export function validateExplanationInput(input: unknown): {
+   valid: boolean;
+@@ -85,8 +111,11 @@ export function validateExplanationInput(input: unknown): {
+     return { valid: false, error: "Validation error: roomLabel is required and cannot be empty." };
+   }
+ 
+-  // Strip carriage returns and control characters for defense-in-depth (FINDING-SEC-01)
+-  const sanitizedRoomLabel = raw.roomLabel.trim().replace(/[\r\n\t]+/g, " ");
++  // Strip carriage returns, newlines, tabs, and control characters for defense-in-depth (FINDING-SEC-01 / R-02)
++  const sanitizedRoomLabel = sanitizeControlChars(raw.roomLabel);
++  if (sanitizedRoomLabel.length === 0) {
++    return { valid: false, error: "Validation error: roomLabel is required and cannot be empty." };
++  }
+ 
+   if (sanitizedRoomLabel.length > MAX_ROOM_LABEL_LENGTH) {
+     return {
+@@ -152,7 +181,32 @@ export function validateExplanationInput(input: unknown): {
+         error: `Validation error: reasonMessage exceeds maximum length of ${MAX_REASON_MESSAGE_LENGTH} characters.`,
+       };
+     }
+-    reasonMessage = raw.reasonMessage;
++    reasonMessage = sanitizeControlChars(raw.reasonMessage);
++  }
++
++  // Semantic consistency checks matching Edge Function invariants (R-02)
++  const startMin = labelToMinutes(raw.startTime);
++  const endMin = labelToMinutes(raw.endTime);
++  const durationMinutes = endMin - startMin;
++
++  if (raw.isAvailable) {
++    if (raw.reasonCode !== "AVAILABLE" || (reasonMessage !== null && reasonMessage.length > 0)) {
++      return {
++        valid: false,
++        error: "Validation error: available status cannot include an unavailability reason.",
++      };
++    }
++    if (durationMinutes <= 0 || durationMinutes > MAX_BOOKING_MINUTES) {
++      return {
++        valid: false,
++        error: `Validation error: available interval must be between 1 and ${MAX_BOOKING_MINUTES} minutes.`,
++      };
++    }
++  } else if (raw.reasonCode === "AVAILABLE") {
++    return {
++      valid: false,
++      error: "Validation error: unavailable status cannot use reasonCode AVAILABLE.",
++    };
+   }
+ 
+   return {
+diff --git a/src/lib/mockExplanation.ts b/src/lib/mockExplanation.ts
+index 9a86102..f71f996 100644
+--- a/src/lib/mockExplanation.ts
++++ b/src/lib/mockExplanation.ts
+@@ -6,7 +6,12 @@ import {
+   DEFAULT_TIMEOUT_MS,
+   type ExplanationInputContract,
+ } from "./explanationService";
+-import { labelToMinutes } from "./booking";
++import {
++  createSupabaseEdgeAdapter,
++  type ExplanationAdapter,
++} from "./explanationAdapter";
++
++export type { ExplanationAdapter } from "./explanationAdapter";
+ 
+ export interface MockAvailabilityFacts {
+   available: boolean;
+@@ -33,8 +38,19 @@ function isExplanationBody(
+   );
+ }
+ 
++function deterministicFallbackResult(
++  sanitized: ExplanationInputContract
++): MockExplanation {
++  return {
++    ok: true,
++    explanation: buildDeterministicFallback(sanitized),
++    source: "deterministic-fallback",
++  };
++}
++
+ export async function fetchMockExplanation(
+-  facts: MockAvailabilityFacts
++  facts: MockAvailabilityFacts,
++  adapter?: ExplanationAdapter | null
+ ): Promise<MockExplanation> {
+   const contract: ExplanationInputContract = {
+     roomLabel: facts.roomName,
+@@ -53,91 +69,39 @@ export async function fetchMockExplanation(
+     };
+   }
+ 
+-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+-
+-  // Safe fallback if edge function is unconfigured (AC4, T13)
+-  if (typeof supabaseUrl !== "string" || typeof supabaseAnonKey !== "string") {
+-    const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
+-    return {
+-      ok: true,
+-      explanation: fallbackText,
+-      source: "deterministic-fallback",
+-    };
++  const sanitized = inputCheck.sanitized;
++  const resolvedAdapter =
++    adapter !== undefined
++      ? adapter
++      : createSupabaseEdgeAdapter({
++          supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
++          supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
++        });
++
++  if (!resolvedAdapter) {
++    return deterministicFallbackResult(sanitized);
+   }
+ 
+-  const controller = new AbortController();
+-  const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+-
+   try {
+-    const startMin = labelToMinutes(inputCheck.sanitized.startTime);
+-    const endMin = labelToMinutes(inputCheck.sanitized.endTime);
+-    const durationMinutes = Math.max(0, endMin - startMin);
+-
+-    // Ensure wire payload matches ExplainRequest on Supabase Edge Function (FINDING-CRIT-01)
+-    const wirePayload = {
+-      available: inputCheck.sanitized.isAvailable,
+-      reason: inputCheck.sanitized.reasonMessage,
+-      roomName: inputCheck.sanitized.roomLabel,
+-      startLabel: inputCheck.sanitized.startTime,
+-      endLabel: inputCheck.sanitized.endTime,
+-      durationMinutes,
+-      roomLabel: inputCheck.sanitized.roomLabel,
+-      startTime: inputCheck.sanitized.startTime,
+-      endTime: inputCheck.sanitized.endTime,
+-      isAvailable: inputCheck.sanitized.isAvailable,
+-      reasonCode: inputCheck.sanitized.reasonCode,
+-    };
+-
+-    const response = await fetch(
+-      `${supabaseUrl}/functions/v1/explain-availability`,
+-      {
+-        method: "POST",
+-        headers: {
+-          "Content-Type": "application/json",
+-          Authorization: `Bearer ${supabaseAnonKey}`,
+-          apikey: supabaseAnonKey,
+-        },
+-        body: JSON.stringify(wirePayload),
+-        signal: controller.signal,
+-      }
++    const body = await resolvedAdapter.requestExplanation(
++      sanitized,
++      DEFAULT_TIMEOUT_MS
+     );
+ 
+-    if (!response.ok) {
+-      // Safe fallback on HTTP error (AC4, T11)
+-      const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
+-      return {
+-        ok: true,
+-        explanation: fallbackText,
+-        source: "deterministic-fallback",
+-      };
+-    }
+-
+-    // Timeout guard remains active through body parsing (FINDING-PERF-01)
+-    const body: unknown = await response.json();
+     if (!isExplanationBody(body)) {
+-      // Safe fallback on malformed response (AC4, T12)
+-      const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
+-      return {
+-        ok: true,
+-        explanation: fallbackText,
+-        source: "deterministic-fallback",
+-      };
++      return deterministicFallbackResult(sanitized);
+     }
+ 
+     const outputCheck = validateExplanationOutput(
+       body.explanation,
+-      contract.isAvailable
++      sanitized.isAvailable
+     );
+ 
+-    if (!outputCheck.valid || outputCheck.explanation !== buildDeterministicFallback(inputCheck.sanitized)) {
+-      // Safe fallback on invalid/contradictory response (AC2, T14)
+-      const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
+-      return {
+-        ok: true,
+-        explanation: fallbackText,
+-        source: "deterministic-fallback",
+-      };
++    if (
++      !outputCheck.valid ||
++      outputCheck.explanation !== buildDeterministicFallback(sanitized)
++    ) {
++      return deterministicFallbackResult(sanitized);
+     }
+ 
+     return {
+@@ -146,14 +110,6 @@ export async function fetchMockExplanation(
+       source: "mock-ai",
+     };
+   } catch {
+-    // Safe fallback on network failure or timeout (AC4, T10, T11)
+-    const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
+-    return {
+-      ok: true,
+-      explanation: fallbackText,
+-      source: "deterministic-fallback",
+-    };
+-  } finally {
+-    clearTimeout(timeoutId);
++    return deterministicFallbackResult(sanitized);
+   }
+ }
+diff --git a/src/lib/mockExplanationClient.test.ts b/src/lib/mockExplanationClient.test.ts
+index 447bb9b..9d6de36 100644
+--- a/src/lib/mockExplanationClient.test.ts
++++ b/src/lib/mockExplanationClient.test.ts
+@@ -1,9 +1,24 @@
+-import { afterEach, expect, it, vi } from "vitest";
+-import { fetchMockExplanation } from "./mockExplanation";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { fetchMockExplanation, type MockAvailabilityFacts } from "./mockExplanation";
++import {
++  createSupabaseEdgeAdapter,
++  resolveEdgeEndpoint,
++  type ExplanationAdapter,
++} from "./explanationAdapter";
++import { explainMock } from "./mockExplain";
+ 
+ afterEach(() => vi.unstubAllEnvs());
+ afterEach(() => vi.unstubAllGlobals());
+ 
++const AVAILABLE_FACTS: MockAvailabilityFacts = {
++  available: true,
++  reason: null,
++  roomName: "Library Study Room B-12",
++  startLabel: "11:00",
++  endLabel: "12:00",
++  durationMinutes: 60,
++};
++
+ it("falls back when the adapter adds an unsupported detail to an available result", async () => {
+   vi.stubEnv("VITE_SUPABASE_URL", "https://example.invalid");
+   vi.stubEnv("VITE_SUPABASE_ANON_KEY", "demo");
+@@ -12,14 +27,135 @@ it("falls back when the adapter adds an unsupported detail to an available resul
+     source: "mock-ai",
+   })));
+ 
+-  const result = await fetchMockExplanation({
+-    available: true,
+-    reason: null,
+-    roomName: "Library Study Room B-12",
+-    startLabel: "11:00",
+-    endLabel: "12:00",
+-    durationMinutes: 60,
+-  });
++  const result = await fetchMockExplanation(AVAILABLE_FACTS);
+ 
+   expect(result).toMatchObject({ ok: true, source: "deterministic-fallback" });
+ });
++
++describe("resolveEdgeEndpoint (Mitigation M1 / R-01)", () => {
++  it("normalizes trailing slashes and whitespace on valid HTTP(S) URLs", () => {
++    expect(
++      resolveEdgeEndpoint("  https://demo.supabase.co///  ", "  public-anon-key  ")
++    ).toEqual({
++      endpoint: "https://demo.supabase.co/functions/v1/explain-availability",
++      anonKey: "public-anon-key",
++    });
++  });
++
++  it("returns null for blank, whitespace, relative, non-HTTP(S), or credentialed URLs", () => {
++    expect(resolveEdgeEndpoint("", "demo")).toBeNull();
++    expect(resolveEdgeEndpoint("   ", "demo")).toBeNull();
++    expect(resolveEdgeEndpoint("https://demo.supabase.co", "   ")).toBeNull();
++    expect(resolveEdgeEndpoint("/relative/path", "demo")).toBeNull();
++    expect(resolveEdgeEndpoint("javascript:alert(1)", "demo")).toBeNull();
++    expect(resolveEdgeEndpoint("https://user:pass@demo.supabase.co", "demo")).toBeNull();
++  });
++});
++
++describe("fetchMockExplanation client & ExplanationAdapter behavior", () => {
++  it("fails closed to deterministic fallback with zero fetch calls when env vars are blank", async () => {
++    vi.stubEnv("VITE_SUPABASE_URL", "   ");
++    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "demo");
++    const fetchSpy = vi.fn();
++    vi.stubGlobal("fetch", fetchSpy);
++
++    const result = await fetchMockExplanation(AVAILABLE_FACTS);
++
++    expect(fetchSpy).not.toHaveBeenCalled();
++    expect(result).toEqual({
++      ok: true,
++      explanation: explainMock(AVAILABLE_FACTS),
++      source: "deterministic-fallback",
++    });
++  });
++
++  it("fails closed to deterministic fallback with zero fetch calls when URL scheme is invalid", async () => {
++    vi.stubEnv("VITE_SUPABASE_URL", "ftp://example.invalid");
++    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "demo");
++    const fetchSpy = vi.fn();
++    vi.stubGlobal("fetch", fetchSpy);
++
++    const result = await fetchMockExplanation(AVAILABLE_FACTS);
++
++    expect(fetchSpy).not.toHaveBeenCalled();
++    expect(result).toMatchObject({ ok: true, source: "deterministic-fallback" });
++  });
++
++  it("returns mock-ai when injected adapter returns exact approved explanation", async () => {
++    const adapter: ExplanationAdapter = {
++      requestExplanation: vi.fn(async () => ({
++        explanation: explainMock(AVAILABLE_FACTS),
++        source: "mock-ai",
++      })),
++    };
++
++    const result = await fetchMockExplanation(AVAILABLE_FACTS, adapter);
++
++    expect(result).toEqual({
++      ok: true,
++      explanation: explainMock(AVAILABLE_FACTS),
++      source: "mock-ai",
++    });
++  });
++
++  it("falls back deterministically when HTTP adapter receives HTTP 500", async () => {
++    const fetchMock = vi.fn<typeof fetch>(
++      async () => new Response("Internal Error", { status: 500 })
++    );
++    const adapter = createSupabaseEdgeAdapter({
++      supabaseUrl: "https://example.invalid/",
++      supabaseAnonKey: "demo",
++      fetchImpl: fetchMock,
++    });
++
++    const result = await fetchMockExplanation(AVAILABLE_FACTS, adapter);
++
++    expect(fetchMock).toHaveBeenCalledTimes(1);
++    expect(fetchMock.mock.calls[0]?.[0]).toBe(
++      "https://example.invalid/functions/v1/explain-availability"
++    );
++    expect(result).toMatchObject({ ok: true, source: "deterministic-fallback" });
++  });
++
++  it("falls back deterministically when adapter returns malformed response body", async () => {
++    const adapter: ExplanationAdapter = {
++      requestExplanation: vi.fn(async () => ({ unexpected: true })),
++    };
++
++    const result = await fetchMockExplanation(AVAILABLE_FACTS, adapter);
++
++    expect(result).toMatchObject({ ok: true, source: "deterministic-fallback" });
++  });
++
++  it("falls back deterministically when adapter rejects due to network or timeout error", async () => {
++    const adapter: ExplanationAdapter = {
++      requestExplanation: vi.fn(async () => {
++        throw new Error("Request timed out");
++      }),
++    };
++
++    const result = await fetchMockExplanation(AVAILABLE_FACTS, adapter);
++
++    expect(result).toMatchObject({ ok: true, source: "deterministic-fallback" });
++  });
++
++  it("rejects semantically inconsistent facts without invoking the adapter", async () => {
++    const adapter: ExplanationAdapter = {
++      requestExplanation: vi.fn(),
++    };
++
++    const result = await fetchMockExplanation(
++      {
++        ...AVAILABLE_FACTS,
++        available: true,
++        startLabel: "10:00",
++        endLabel: "15:00",
++        durationMinutes: 300,
++      },
++      adapter
++    );
++
++    expect(adapter.requestExplanation).not.toHaveBeenCalled();
++    expect(result.ok).toBe(false);
++  });
++});
+diff --git a/supabase/functions/explain-availability/index.ts b/supabase/functions/explain-availability/index.ts
+index c13d36b..dece51d 100644
+--- a/supabase/functions/explain-availability/index.ts
++++ b/supabase/functions/explain-availability/index.ts
+@@ -6,6 +6,9 @@ const corsHeaders = {
+   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
+ };
+ 
++const MAX_BODY_BYTES = 4096;
++const MAX_BOOKING_MINUTES = 120;
++
+ interface ExplainRequest {
+   available: boolean;
+   reason: string | null;
+@@ -18,8 +21,30 @@ interface ExplainRequest {
+ const timeLabel = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+ 
+ function minutes(label: string): number {
+-  const [hours, minutes] = label.split(":").map(Number);
+-  return hours * 60 + minutes;
++  const [hours, mins] = label.split(":").map(Number);
++  return hours * 60 + mins;
++}
++
++function sanitizeControlChars(value: string): string {
++  let out = "";
++  let prevWhitespace = false;
++
++  for (let i = 0; i < value.length; i += 1) {
++    const code = value.charCodeAt(i);
++    if (code === 0x09 || code === 0x0a || code === 0x0d) {
++      if (!prevWhitespace) {
++        out += " ";
++        prevWhitespace = true;
++      }
++    } else if (code < 0x20 || code === 0x7f) {
++      // Drop non-printable ASCII control characters
++    } else {
++      out += value[i];
++      prevWhitespace = false;
++    }
++  }
++
++  return out.trim();
+ }
+ 
+ function normalizeRequest(body: unknown): ExplainRequest | null {
+@@ -30,21 +55,22 @@ function normalizeRequest(body: unknown): ExplainRequest | null {
+   const room = raw.roomName ?? raw.roomLabel;
+   const startLabel = raw.startLabel ?? raw.startTime;
+   const endLabel = raw.endLabel ?? raw.endTime;
+-  const reason = ("reason" in raw ? raw.reason : raw.reasonMessage) ?? null;
++  const rawReason = ("reason" in raw ? raw.reason : raw.reasonMessage) ?? null;
+   if (
+     typeof available !== "boolean" ||
+     typeof room !== "string" || room.length > 100 ||
+     typeof startLabel !== "string" || !timeLabel.test(startLabel) ||
+     typeof endLabel !== "string" || !timeLabel.test(endLabel) ||
+-    (reason !== null && (typeof reason !== "string" || reason.length > 300))
++    (rawReason !== null && (typeof rawReason !== "string" || rawReason.length > 300))
+   ) return null;
+ 
+-  const roomName = room.trim().replace(/[\r\n\t]+/g, " ");
++  const roomName = sanitizeControlChars(room);
++  const reason = rawReason === null ? null : sanitizeControlChars(rawReason);
+   const durationMinutes = Math.max(0, minutes(endLabel) - minutes(startLabel));
+   if (
+     !roomName ||
+     ("durationMinutes" in raw && raw.durationMinutes !== durationMinutes) ||
+-    (available && (reason !== null || durationMinutes === 0 || durationMinutes > 120))
++    (available && (reason !== null || durationMinutes === 0 || durationMinutes > MAX_BOOKING_MINUTES))
+   ) return null;
+ 
+   return { available, reason, roomName, startLabel, endLabel, durationMinutes };
+@@ -63,9 +89,28 @@ Deno.serve(async (req: Request) => {
+   }
+ 
+   try {
++    const contentLengthHeader = req.headers.get("content-length");
++    if (contentLengthHeader !== null) {
++      const declaredBytes = Number(contentLengthHeader);
++      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_BODY_BYTES) {
++        return new Response(
++          JSON.stringify({ error: `Request body exceeds ${MAX_BODY_BYTES}-byte limit.` }),
++          { status: 413, headers: { ...corsHeaders, "Content-Type": "application/json" } },
++        );
++      }
++    }
++
++    const rawText = await req.text();
++    if (new TextEncoder().encode(rawText).length > MAX_BODY_BYTES) {
++      return new Response(
++        JSON.stringify({ error: `Request body exceeds ${MAX_BODY_BYTES}-byte limit.` }),
++        { status: 413, headers: { ...corsHeaders, "Content-Type": "application/json" } },
++      );
++    }
++
+     let body: unknown;
+     try {
+-      body = await req.json();
++      body = JSON.parse(rawText);
+     } catch {
+       return new Response(
+         JSON.stringify({ error: "Request body must be valid JSON." }),

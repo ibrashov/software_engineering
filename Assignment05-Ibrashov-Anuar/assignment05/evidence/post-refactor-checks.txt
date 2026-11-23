@@ -1,0 +1,70 @@
+=== typecheck ===
+
+> vite-react-typescript-starter@0.0.0 typecheck
+> tsc --noEmit -p tsconfig.app.json
+
+=== test ===
+
+> vite-react-typescript-starter@0.0.0 test
+> vitest run
+
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mC:/Users/Ануар/Desktop/Папки/Anuar/SoftEngin[39m
+
+ [32m✓[39m src/lib/mockExplain.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m src/lib/booking.test.ts [2m([22m[2m30 tests[22m[2m)[22m[90m 15[2mms[22m[39m
+ [32m✓[39m src/lib/mockExplanationClient.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 16[2mms[22m[39m
+ [32m✓[39m src/lib/explanation.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 625[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m      Tests [22m [1m[32m59 passed[39m[22m[90m (59)[39m
+[2m   Start at [22m 11:16:39
+[2m   Duration [22m 2.54s[2m (transform 346ms, setup 0ms, collect 626ms, tests 663ms, environment 1ms, prepare 4.61s)[22m
+
+=== lint ===
+
+> vite-react-typescript-starter@0.0.0 lint
+> eslint .
+
+=== edge ===
+✔ edge rejects null body (39.5054ms)
+✔ edge rejects blank label (1.2536ms)
+✔ edge rejects long label (1.0375ms)
+✔ edge rejects malformed time (0.7ms)
+✔ edge rejects long reason (0.7199ms)
+✔ edge rejects bad reason type (0.4816ms)
+✔ edge rejects incorrect duration (0.4908ms)
+✔ edge rejects contradictory available facts (1.542ms)
+✔ edge accepts a valid legacy request ending at 24:00 (2.0731ms)
+✔ edge accepts structured facts for an unavailable reversed interval (1.0249ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 243.6004
+=== build ===
+
+> vite-react-typescript-starter@0.0.0 build
+> vite build
+
+[36mvite v5.4.8 [32mbuilding for production...[36m[39m
+transforming...
+node.exe : Browserslist: caniuse-lite is outdated. Please run:
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Browserslist: c...ed. Please run::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+[32m✓[39m 1573 modules transformed.
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                 [39m[1m[2m  0.72 kB[22m[1m[22m[2m │ gzip:  0.39 kB[22m
+[2mdist/[22m[35massets/index-BRfh1iMw.css  [39m[1m[2m 12.87 kB[22m[1m[22m[2m │ gzip:  3.17 kB[22m
+[2mdist/[22m[36massets/index-BV8om9XN.js   [39m[1m[2m162.75 kB[22m[1m[22m[2m │ gzip: 51.71 kB[22m
+[32m✓ built in 4.67s[39m

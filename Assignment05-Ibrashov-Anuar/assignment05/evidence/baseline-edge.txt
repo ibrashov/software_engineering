@@ -1,0 +1,18 @@
+✔ edge rejects null body (39.3326ms)
+✔ edge rejects blank label (1.0596ms)
+✔ edge rejects long label (0.6835ms)
+✔ edge rejects malformed time (0.5925ms)
+✔ edge rejects long reason (0.8607ms)
+✔ edge rejects bad reason type (0.7973ms)
+✔ edge rejects incorrect duration (1.0258ms)
+✔ edge rejects contradictory available facts (1.6213ms)
+✔ edge accepts a valid legacy request ending at 24:00 (1.4458ms)
+✔ edge accepts structured facts for an unavailable reversed interval (0.8733ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 248.3272

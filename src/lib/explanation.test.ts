@@ -273,4 +273,66 @@ describe("Practice #11 Explanation Feature Tests (T01 - T16)", () => {
     expect(outcome.explanation).toContain("does not overlap");
     expect(outcome.source).toBe("mock-ai");
   });
+
+  it("T20: Rejects contradictory available status paired with unavailability reason (Mitigation M2 / R-02)", () => {
+    const check = validateExplanationInput({
+      roomLabel: "Library Study Room B-12",
+      startTime: "11:00",
+      endTime: "12:00",
+      isAvailable: true,
+      reasonCode: "ROOM_BLOCKED",
+      reasonMessage: "Room is blocked.",
+    });
+
+    expect(check.valid).toBe(false);
+    expect(check.error).toContain("available status cannot include");
+  });
+
+  it("T21: Rejects contradictory available status with reversed or >120-minute interval (Mitigation M2 / R-02)", () => {
+    const overCap = validateExplanationInput({
+      roomLabel: "Library Study Room B-12",
+      startTime: "10:00",
+      endTime: "15:00",
+      isAvailable: true,
+      reasonCode: "AVAILABLE",
+    });
+    const reversed = validateExplanationInput({
+      roomLabel: "Library Study Room B-12",
+      startTime: "12:00",
+      endTime: "11:00",
+      isAvailable: true,
+      reasonCode: "AVAILABLE",
+    });
+
+    expect(overCap.valid).toBe(false);
+    expect(reversed.valid).toBe(false);
+  });
+
+  it("T22: Rejects contradictory unavailable status with reasonCode AVAILABLE (Mitigation M2 / R-02)", () => {
+    const check = validateExplanationInput({
+      roomLabel: "Library Study Room B-12",
+      startTime: "11:00",
+      endTime: "12:00",
+      isAvailable: false,
+      reasonCode: "AVAILABLE",
+    });
+
+    expect(check.valid).toBe(false);
+    expect(check.error).toContain("unavailable status cannot use reasonCode AVAILABLE");
+  });
+
+  it("T23: Sanitizes newlines and non-printable ASCII control characters in reasonMessage (Mitigation M2 / R-02)", () => {
+    const check = validateExplanationInput({
+      roomLabel: "Library\x00Study\x1f Room B-12",
+      startTime: "11:00",
+      endTime: "12:00",
+      isAvailable: false,
+      reasonCode: "UNKNOWN",
+      reasonMessage: "Custom reason\r\n\twith\x00control\x1bchars",
+    });
+
+    expect(check.valid).toBe(true);
+    expect(check.sanitized?.roomLabel).toBe("LibraryStudy Room B-12");
+    expect(check.sanitized?.reasonMessage).toBe("Custom reason withcontrolchars");
+  });
 });

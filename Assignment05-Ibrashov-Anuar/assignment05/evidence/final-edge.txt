@@ -1,0 +1,20 @@
+✔ edge rejects null body (58.4171ms)
+✔ edge rejects blank label (1.935ms)
+✔ edge rejects long label (1.282ms)
+✔ edge rejects malformed time (1.0491ms)
+✔ edge rejects long reason (1.0902ms)
+✔ edge rejects bad reason type (0.6078ms)
+✔ edge rejects incorrect duration (0.7082ms)
+✔ edge rejects contradictory available facts (3.1809ms)
+✔ edge accepts a valid legacy request ending at 24:00 (3.1149ms)
+✔ edge accepts structured facts for an unavailable reversed interval (1.2735ms)
+✔ edge rejects oversized request payload (> 4096 bytes) with 413 (0.6282ms)
+✔ edge sanitizes newlines and ASCII control characters in reason text (0.7672ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 323.6365

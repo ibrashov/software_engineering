@@ -6,6 +6,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
+const MAX_BODY_BYTES = 4096;
+const MAX_BOOKING_MINUTES = 120;
+
 interface ExplainRequest {
   available: boolean;
   reason: string | null;
@@ -18,8 +21,30 @@ interface ExplainRequest {
 const timeLabel = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
 
 function minutes(label: string): number {
-  const [hours, minutes] = label.split(":").map(Number);
-  return hours * 60 + minutes;
+  const [hours, mins] = label.split(":").map(Number);
+  return hours * 60 + mins;
+}
+
+function sanitizeControlChars(value: string): string {
+  let out = "";
+  let prevWhitespace = false;
+
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 0x09 || code === 0x0a || code === 0x0d) {
+      if (!prevWhitespace) {
+        out += " ";
+        prevWhitespace = true;
+      }
+    } else if (code < 0x20 || code === 0x7f) {
+      // Drop non-printable ASCII control characters
+    } else {
+      out += value[i];
+      prevWhitespace = false;
+    }
+  }
+
+  return out.trim();
 }
 
 function normalizeRequest(body: unknown): ExplainRequest | null {
@@ -30,21 +55,22 @@ function normalizeRequest(body: unknown): ExplainRequest | null {
   const room = raw.roomName ?? raw.roomLabel;
   const startLabel = raw.startLabel ?? raw.startTime;
   const endLabel = raw.endLabel ?? raw.endTime;
-  const reason = ("reason" in raw ? raw.reason : raw.reasonMessage) ?? null;
+  const rawReason = ("reason" in raw ? raw.reason : raw.reasonMessage) ?? null;
   if (
     typeof available !== "boolean" ||
     typeof room !== "string" || room.length > 100 ||
     typeof startLabel !== "string" || !timeLabel.test(startLabel) ||
     typeof endLabel !== "string" || !timeLabel.test(endLabel) ||
-    (reason !== null && (typeof reason !== "string" || reason.length > 300))
+    (rawReason !== null && (typeof rawReason !== "string" || rawReason.length > 300))
   ) return null;
 
-  const roomName = room.trim().replace(/[\r\n\t]+/g, " ");
+  const roomName = sanitizeControlChars(room);
+  const reason = rawReason === null ? null : sanitizeControlChars(rawReason);
   const durationMinutes = Math.max(0, minutes(endLabel) - minutes(startLabel));
   if (
     !roomName ||
     ("durationMinutes" in raw && raw.durationMinutes !== durationMinutes) ||
-    (available && (reason !== null || durationMinutes === 0 || durationMinutes > 120))
+    (available && (reason !== null || durationMinutes === 0 || durationMinutes > MAX_BOOKING_MINUTES))
   ) return null;
 
   return { available, reason, roomName, startLabel, endLabel, durationMinutes };
@@ -63,9 +89,28 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    const contentLengthHeader = req.headers.get("content-length");
+    if (contentLengthHeader !== null) {
+      const declaredBytes = Number(contentLengthHeader);
+      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_BODY_BYTES) {
+        return new Response(
+          JSON.stringify({ error: `Request body exceeds ${MAX_BODY_BYTES}-byte limit.` }),
+          { status: 413, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+    }
+
+    const rawText = await req.text();
+    if (new TextEncoder().encode(rawText).length > MAX_BODY_BYTES) {
+      return new Response(
+        JSON.stringify({ error: `Request body exceeds ${MAX_BODY_BYTES}-byte limit.` }),
+        { status: 413, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
     let body: unknown;
     try {
-      body = await req.json();
+      body = JSON.parse(rawText);
     } catch {
       return new Response(
         JSON.stringify({ error: "Request body must be valid JSON." }),

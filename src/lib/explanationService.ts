@@ -1,6 +1,7 @@
 import {
   type RoomState,
   type AvailabilityResult,
+  MAX_BOOKING_MINUTES,
   checkAvailability,
   labelToMinutes,
   minutesToLabel,
@@ -64,8 +65,33 @@ export function deriveReasonCode(
 }
 
 /**
+ * Strips newlines, tabs, and ASCII control characters for defense-in-depth (R-02).
+ */
+function sanitizeControlChars(value: string): string {
+  let out = "";
+  let prevWhitespace = false;
+
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 0x09 || code === 0x0a || code === 0x0d) {
+      if (!prevWhitespace) {
+        out += " ";
+        prevWhitespace = true;
+      }
+    } else if (code < 0x20 || code === 0x7f) {
+      // Drop non-printable ASCII control characters
+    } else {
+      out += value[i];
+      prevWhitespace = false;
+    }
+  }
+
+  return out.trim();
+}
+
+/**
  * Validates the raw input contract.
- * Rejects empty, overly long, or malformed inputs (AC3).
+ * Rejects empty, overly long, malformed, or semantically inconsistent inputs (AC3 / R-02).
  */
 export function validateExplanationInput(input: unknown): {
   valid: boolean;
@@ -85,8 +111,11 @@ export function validateExplanationInput(input: unknown): {
     return { valid: false, error: "Validation error: roomLabel is required and cannot be empty." };
   }
 
-  // Strip carriage returns and control characters for defense-in-depth (FINDING-SEC-01)
-  const sanitizedRoomLabel = raw.roomLabel.trim().replace(/[\r\n\t]+/g, " ");
+  // Strip carriage returns, newlines, tabs, and control characters for defense-in-depth (FINDING-SEC-01 / R-02)
+  const sanitizedRoomLabel = sanitizeControlChars(raw.roomLabel);
+  if (sanitizedRoomLabel.length === 0) {
+    return { valid: false, error: "Validation error: roomLabel is required and cannot be empty." };
+  }
 
   if (sanitizedRoomLabel.length > MAX_ROOM_LABEL_LENGTH) {
     return {
@@ -152,7 +181,32 @@ export function validateExplanationInput(input: unknown): {
         error: `Validation error: reasonMessage exceeds maximum length of ${MAX_REASON_MESSAGE_LENGTH} characters.`,
       };
     }
-    reasonMessage = raw.reasonMessage;
+    reasonMessage = sanitizeControlChars(raw.reasonMessage);
+  }
+
+  // Semantic consistency checks matching Edge Function invariants (R-02)
+  const startMin = labelToMinutes(raw.startTime);
+  const endMin = labelToMinutes(raw.endTime);
+  const durationMinutes = endMin - startMin;
+
+  if (raw.isAvailable) {
+    if (raw.reasonCode !== "AVAILABLE" || (reasonMessage !== null && reasonMessage.length > 0)) {
+      return {
+        valid: false,
+        error: "Validation error: available status cannot include an unavailability reason.",
+      };
+    }
+    if (durationMinutes <= 0 || durationMinutes > MAX_BOOKING_MINUTES) {
+      return {
+        valid: false,
+        error: `Validation error: available interval must be between 1 and ${MAX_BOOKING_MINUTES} minutes.`,
+      };
+    }
+  } else if (raw.reasonCode === "AVAILABLE") {
+    return {
+      valid: false,
+      error: "Validation error: unavailable status cannot use reasonCode AVAILABLE.",
+    };
   }
 
   return {

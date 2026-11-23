@@ -6,7 +6,12 @@ import {
   DEFAULT_TIMEOUT_MS,
   type ExplanationInputContract,
 } from "./explanationService";
-import { labelToMinutes } from "./booking";
+import {
+  createSupabaseEdgeAdapter,
+  type ExplanationAdapter,
+} from "./explanationAdapter";
+
+export type { ExplanationAdapter } from "./explanationAdapter";
 
 export interface MockAvailabilityFacts {
   available: boolean;
@@ -33,8 +38,19 @@ function isExplanationBody(
   );
 }
 
+function deterministicFallbackResult(
+  sanitized: ExplanationInputContract
+): MockExplanation {
+  return {
+    ok: true,
+    explanation: buildDeterministicFallback(sanitized),
+    source: "deterministic-fallback",
+  };
+}
+
 export async function fetchMockExplanation(
-  facts: MockAvailabilityFacts
+  facts: MockAvailabilityFacts,
+  adapter?: ExplanationAdapter | null
 ): Promise<MockExplanation> {
   const contract: ExplanationInputContract = {
     roomLabel: facts.roomName,
@@ -53,91 +69,39 @@ export async function fetchMockExplanation(
     };
   }
 
-  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  const sanitized = inputCheck.sanitized;
+  const resolvedAdapter =
+    adapter !== undefined
+      ? adapter
+      : createSupabaseEdgeAdapter({
+          supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
+          supabaseAnonKey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+        });
 
-  // Safe fallback if edge function is unconfigured (AC4, T13)
-  if (typeof supabaseUrl !== "string" || typeof supabaseAnonKey !== "string") {
-    const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
-    return {
-      ok: true,
-      explanation: fallbackText,
-      source: "deterministic-fallback",
-    };
+  if (!resolvedAdapter) {
+    return deterministicFallbackResult(sanitized);
   }
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
-
   try {
-    const startMin = labelToMinutes(inputCheck.sanitized.startTime);
-    const endMin = labelToMinutes(inputCheck.sanitized.endTime);
-    const durationMinutes = Math.max(0, endMin - startMin);
-
-    // Ensure wire payload matches ExplainRequest on Supabase Edge Function (FINDING-CRIT-01)
-    const wirePayload = {
-      available: inputCheck.sanitized.isAvailable,
-      reason: inputCheck.sanitized.reasonMessage,
-      roomName: inputCheck.sanitized.roomLabel,
-      startLabel: inputCheck.sanitized.startTime,
-      endLabel: inputCheck.sanitized.endTime,
-      durationMinutes,
-      roomLabel: inputCheck.sanitized.roomLabel,
-      startTime: inputCheck.sanitized.startTime,
-      endTime: inputCheck.sanitized.endTime,
-      isAvailable: inputCheck.sanitized.isAvailable,
-      reasonCode: inputCheck.sanitized.reasonCode,
-    };
-
-    const response = await fetch(
-      `${supabaseUrl}/functions/v1/explain-availability`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${supabaseAnonKey}`,
-          apikey: supabaseAnonKey,
-        },
-        body: JSON.stringify(wirePayload),
-        signal: controller.signal,
-      }
+    const body = await resolvedAdapter.requestExplanation(
+      sanitized,
+      DEFAULT_TIMEOUT_MS
     );
 
-    if (!response.ok) {
-      // Safe fallback on HTTP error (AC4, T11)
-      const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
-      return {
-        ok: true,
-        explanation: fallbackText,
-        source: "deterministic-fallback",
-      };
-    }
-
-    // Timeout guard remains active through body parsing (FINDING-PERF-01)
-    const body: unknown = await response.json();
     if (!isExplanationBody(body)) {
-      // Safe fallback on malformed response (AC4, T12)
-      const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
-      return {
-        ok: true,
-        explanation: fallbackText,
-        source: "deterministic-fallback",
-      };
+      return deterministicFallbackResult(sanitized);
     }
 
     const outputCheck = validateExplanationOutput(
       body.explanation,
-      contract.isAvailable
+      sanitized.isAvailable
     );
 
-    if (!outputCheck.valid || outputCheck.explanation !== buildDeterministicFallback(inputCheck.sanitized)) {
-      // Safe fallback on invalid/contradictory response (AC2, T14)
-      const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
-      return {
-        ok: true,
-        explanation: fallbackText,
-        source: "deterministic-fallback",
-      };
+    if (
+      !outputCheck.valid ||
+      outputCheck.explanation !== buildDeterministicFallback(sanitized)
+    ) {
+      return deterministicFallbackResult(sanitized);
     }
 
     return {
@@ -146,14 +110,6 @@ export async function fetchMockExplanation(
       source: "mock-ai",
     };
   } catch {
-    // Safe fallback on network failure or timeout (AC4, T10, T11)
-    const fallbackText = buildDeterministicFallback(inputCheck.sanitized);
-    return {
-      ok: true,
-      explanation: fallbackText,
-      source: "deterministic-fallback",
-    };
-  } finally {
-    clearTimeout(timeoutId);
+    return deterministicFallbackResult(sanitized);
   }
 }
