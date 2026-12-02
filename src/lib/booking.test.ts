@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   checkAvailability,
+  labelToMinutes,
   type Booking,
   type RoomState,
 } from "@/lib/booking";
@@ -106,7 +107,10 @@ describe("checkAvailability", () => {
     const result = checkAvailability(room, NOW, 720, 841);
     expect(result.available).toBe(false);
     if (!result.available) {
-      expect(result.reason).toBe("Booking cannot exceed 120 minutes.");
+      expect(result.reason).toContain("Booking cannot exceed 120 minutes");
+      expect(result.reason).toBe(
+        "Booking cannot exceed 120 minutes (requested 121 minutes)."
+      );
     }
     expect(room.bookings).toEqual(before);
   });
@@ -374,6 +378,59 @@ describe("checkAvailability", () => {
     if (!result.available) {
       expect(result.reason).toBe("Start, end, and current times must be valid finite numbers.");
     }
+    expect(room.bookings).toEqual(before);
+  });
+});
+
+describe("Practice #13 regression suite (Issue #1 & Issue #2)", () => {
+  it("T31: 0, 120, and 121-minute boundaries preserve booking data and show explicit 121-minute feedback", () => {
+    const room = deepFreeze(makeRoom());
+
+    const zeroDuration = checkAvailability(room, NOW, 660, 660);
+    expect(zeroDuration).toEqual({
+      available: false,
+      reason: "Start time must be before end time.",
+    });
+
+    const exactCap = checkAvailability(room, NOW, 660, 780);
+    expect(exactCap).toEqual({ available: true });
+
+    const overCap121 = checkAvailability(room, NOW, 660, 781);
+    expect(overCap121).toEqual({
+      available: false,
+      reason: "Booking cannot exceed 120 minutes (requested 121 minutes).",
+    });
+
+    expect(room.bookings).toEqual([{ start: 600, end: 660 }]);
+  });
+
+  it("T32: duration feedback reports exact requested minutes for UI quarter-hour selection (135 min) and preserves overlap/blocked/adjacent behavior", () => {
+    const room = makeRoom();
+    const before = snapshotBookings(room.bookings);
+
+    const overCap135 = checkAvailability(
+      room,
+      NOW,
+      labelToMinutes("11:00"),
+      labelToMinutes("13:15")
+    );
+    expect(overCap135).toEqual({
+      available: false,
+      reason: "Booking cannot exceed 120 minutes (requested 135 minutes).",
+    });
+
+    expect(checkAvailability(room, NOW, 630, 690)).toEqual({
+      available: false,
+      reason:
+        "Requested time overlaps an existing booking (10:00–11:00). Touching endpoints are allowed.",
+    });
+    expect(checkAvailability(room, NOW, 660, 720)).toEqual({ available: true });
+    expect(
+      checkAvailability(makeRoom({ blocked: true }), NOW, 660, 720)
+    ).toEqual({
+      available: false,
+      reason: "Room is blocked.",
+    });
     expect(room.bookings).toEqual(before);
   });
 });

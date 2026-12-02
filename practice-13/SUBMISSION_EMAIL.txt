@@ -1,0 +1,41 @@
+To: b.azimkhanov@kbtu.kz
+CC: <PARTNER_KBTU_EMAIL>
+Subject: AI-Driven Software Engineering Practice #14, Ibrashov Anuar, <YOUR_STUDENT_ID>
+
+(ВАЖНО: На слайдах 31–32 преподаватель специально выделил жёлтым требование указать в теме письма именно "AI-Driven Software Engineering Practice #14, <Full Name>, <ID>", несмотря на то что сама презентация — Lesson #13 / Practice #13!)
+
+--- Email Body ---
+Dear Instructor,
+
+Please find our team submission for Practice Work #13 (Team Workflow, Git Issue Tracking, Code Review & Multi-Agent Safeguards — Smart Campus Room Availability Checker) below:
+
+- Class Day & Time: Wednesday, <YOUR_CLASS_TIME>
+- AI Tool, Version & Model: Google Antigravity IDE (Gemini 4 Carbon Low + Read-Only Multi-Agent Review & Browser Verification Subagent)
+
+Members of our group & contributions:
+- <YOUR_STUDENT_ID>, Ibrashov Anuar — Author of Issue #1 & feature branch `fix/duration-feedback` (improved >120-minute validation feedback, unit tests T07/T38/T39, before/after UI verification, PR #1):
+  - PR: https://github.com/ibrashov/software_engineering/pull/1
+  - Commits: https://github.com/ibrashov/software_engineering/commits/fix/duration-feedback
+- <PARTNER_STUDENT_ID>, <PARTNER_FULL_NAME> — Reviewer of PR #1 & Author of Issue #2 regression suite + AI/Background-Agent review documentation:
+  - Reviewed PR: https://github.com/ibrashov/software_engineering/pull/1
+  - Commits / PR #2: https://github.com/ibrashov/software_engineering/pull/2 (or partner commit link)
+
+Project & Repository Links (no ZIP / WinRAR / OneDrive links):
+- Public GitHub Repository (all source code, `practice-13/` report, issues, PR templates, review logs, and screenshots):
+  https://github.com/ibrashov/software_engineering
+- Live Demo (Published Smart Campus Room Checker):
+  https://study-room-booking-p-yq12.bolt.host
+- Repository Name & Commit References:
+  - Repository: `ibrashov/software_engineering`
+  - Baseline Commit (`origin/main`): `2a3523f0a8deefba90c3500c016ecd506b6975cc`
+  - Final Merged Commit on `main`: `<FINAL_MERGE_COMMIT_SHA>`
+
+Summary of Included Practice #13 Deliverables (in `practice-13/` and attached screenshots):
+1. Two linked GitHub Issues (#1 invalid duration >120 feedback, #2 121-minute regression test) with owners, labels, and acceptance criteria (`practice-13/ISSUES_AND_TRIAGE.md`).
+2. Feature branch `fix/duration-feedback`, PR description, before/after validation screenshots, and substantive human review comments & approval (`practice-13/PR_DESCRIPTION.md`, `practice-13/review-and-agents/REVIEW_AND_AGENT_PLAN.md`).
+3. Test table with expected and observed results across 0, 120, 121, and 135 minutes, overlap, blocked room, touching intervals, and immutability (`practice-13/REPORT_AND_EVIDENCE_MATRIX.md`).
+4. Read-only multi-agent AI review log (Security, Performance, Tests — classified as Confirmed / Unsupported) and bounded background-agent safeguards & rollback plan for Issue #2.
+5. Collaboration reflection and screenshots of GitHub Issues board, PR review conversation, and before/after UI validation message attached directly to this email.
+
+Best regards,
+Ibrashov Anuar & <PARTNER_FULL_NAME>
