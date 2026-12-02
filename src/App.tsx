@@ -232,7 +232,8 @@ function App() {
               {durationWarn && (
                 <span className="text-amber-600">
                   {" "}
-                  — exceeds the {MAX_BOOKING_MINUTES}-minute limit.
+                  — exceeds the {MAX_BOOKING_MINUTES}-minute limit by{" "}
+                  {duration - MAX_BOOKING_MINUTES} min.
                 </span>
               )}
             </span>
